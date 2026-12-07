@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Download, Lock, Save, Settings, Sparkles, Upload } from 'lucide-react';
 import { apiRequest } from '../api/http.js';
-import { downloadRealmBackup, restoreRealmBackup } from '../api/backup.js';
+import BackupModal from '../components/BackupModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { LanguageSwitch, useLang } from '../context/LangContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -12,7 +12,7 @@ export default function SettingsPage() {
   const { user, updateProfile, loginWithToken } = useAuth();
   const { t } = useLang();
   const { notify } = useToast();
-  const restoreRef = useRef(null);
+  const [backupTab, setBackupTab] = useState(null);
 
   const [nickname, setNickname] = useState(user.nickname || '');
   const [bio, setBio] = useState(user.bio || '');
@@ -60,36 +60,10 @@ export default function SettingsPage() {
         subtitle={t('settingsDesc')}
         action={
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <input
-              ref={restoreRef}
-              type="file"
-              accept="application/json,.json"
-              style={{ display: 'none' }}
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                try {
-                  const res = await restoreRealmBackup(f);
-                  loginWithToken(res.token, res.user);
-                  setNickname(res.user.nickname);
-                  setAvatarId(res.user.avatarId);
-                  setAvatarUrl(res.user.avatarUrl);
-                  notify(t('backupLoaded'), 'success');
-                } catch (err) {
-                  notify(err.message || 'Restore failed', 'error');
-                } finally {
-                  e.target.value = '';
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => downloadRealmBackup(user.nickname).then(() => notify(t('backupSaved'), 'success')).catch((e) => notify(e.message, 'error'))}
-            >
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBackupTab('save')}>
               <Download size={14} /> {t('saveBackup')}
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => restoreRef.current?.click()}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBackupTab('restore')}>
               <Upload size={14} /> {t('loadBackup')}
             </button>
             <LanguageSwitch />
@@ -136,6 +110,21 @@ export default function SettingsPage() {
         </div>
         <button type="submit" className="btn btn-secondary" style={{ alignSelf: 'flex-start' }} disabled={changingPw}>Update Password</button>
       </form>
+
+      {backupTab && (
+        <BackupModal
+          initialTab={backupTab}
+          canSave
+          nickname={user.nickname}
+          onRestored={(res) => {
+            loginWithToken(res.token, res.user);
+            setNickname(res.user.nickname);
+            setAvatarId(res.user.avatarId);
+            setAvatarUrl(res.user.avatarUrl);
+          }}
+          onClose={() => setBackupTab(null)}
+        />
+      )}
     </div>
   );
 }

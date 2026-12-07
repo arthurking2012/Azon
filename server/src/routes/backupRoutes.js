@@ -2,9 +2,17 @@ import express from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { queryAll, queryOne, run, withTransaction } from '../db.js';
-import { extractBearerToken, requireAuth, sanitizeUser, signAuthToken, verifyAuthToken } from '../auth.js';
+import { extractBearerToken, sanitizeUser, signAuthToken, verifyAuthToken } from '../auth.js';
 
 const router = express.Router();
+
+async function resolveAuthUser(req) {
+  const token = extractBearerToken(req) || (typeof req.query?.token === 'string' ? req.query.token.trim() : '');
+  if (!token) return null;
+  const payload = verifyAuthToken(token);
+  if (!payload?.sub) return null;
+  return queryOne('SELECT * FROM users WHERE id = ?', [payload.sub]);
+}
 
 function extractUploadIds(userRow, quizzes) {
   const ids = new Set();
@@ -22,43 +30,55 @@ function extractUploadIds(userRow, quizzes) {
   return [...ids];
 }
 
-router.get('/export', requireAuth, async (req, res, next) => {
+router.get('/export', async (req, res, next) => {
   try {
+    const userRow = await resolveAuthUser(req);
+    if (!userRow) return res.status(401).json({ error: 'Authentication required.' });
+
     const [quizzes, dungeons, floorProgress] = await Promise.all([
-      queryAll('SELECT * FROM quizzes WHERE owner_id = ?', [req.user.id]),
-      queryAll('SELECT * FROM dungeons WHERE owner_id = ?', [req.user.id]),
-      queryAll('SELECT * FROM user_floor_progress WHERE user_id = ?', [req.user.id]),
+      queryAll('SELECT * FROM quizzes WHERE owner_id = ?', [userRow.id]),
+      queryAll('SELECT * FROM dungeons WHERE owner_id = ?', [userRow.id]),
+      queryAll('SELECT * FROM user_floor_progress WHERE user_id = ?', [userRow.id]),
     ]);
 
-    const uploadIds = extractUploadIds(req.userRow, quizzes);
+    const uploadIds = extractUploadIds(userRow, quizzes);
     const uploadedFiles = [];
     for (const fid of uploadIds) {
       const f = await queryOne('SELECT * FROM uploaded_files WHERE id = ?', [fid]);
       if (f) uploadedFiles.push(f);
     }
 
-    res.json({
+    const payload = {
       format: 'azons-backup-v1',
       exportedAt: new Date().toISOString(),
       user: {
-        id: req.userRow.id,
-        nickname: req.userRow.nickname,
-        password_hash: req.userRow.password_hash,
-        avatar_id: req.userRow.avatar_id,
-        avatar_url: req.userRow.avatar_url,
-        bio: req.userRow.bio,
-        total_points: req.userRow.total_points,
-        games_played: req.userRow.games_played,
-        wins: req.userRow.wins,
-        floors_completed: req.userRow.floors_completed,
-        settings_json: req.userRow.settings_json,
-        created_at: req.userRow.created_at,
+        id: userRow.id,
+        nickname: userRow.nickname,
+        password_hash: userRow.password_hash,
+        avatar_id: userRow.avatar_id,
+        avatar_url: userRow.avatar_url,
+        bio: userRow.bio,
+        total_points: userRow.total_points,
+        games_played: userRow.games_played,
+        wins: userRow.wins,
+        floors_completed: userRow.floors_completed,
+        settings_json: userRow.settings_json,
+        created_at: userRow.created_at,
       },
       quizzes,
       dungeons,
       floorProgress,
       uploadedFiles,
-    });
+    };
+
+    if (req.query?.download === '1') {
+      const safeName = String(userRow.nickname || 'azons').replace(/[^a-zA-Z0-9_-]/g, '_');
+      res.setHeader('Content-Disposition', `attachment; filename="azons-backup-${safeName}.json"`);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(JSON.stringify(payload, null, 2));
+    }
+
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -66,8 +86,18 @@ router.get('/export', requireAuth, async (req, res, next) => {
 
 router.post('/import', async (req, res, next) => {
   try {
-    const backup = req.body?.backup || req.body;
-    if (!backup || backup.format !== 'azons-backup-v1' || !backup.user?.nickname || !backup.user?.password_hash) {
+    let rawBackup = req.body?.backup ?? req.body;
+    if (typeof rawBackup === 'string') {
+      try { rawBackup = JSON.parse(rawBackup); } catch { rawBackup = null; }
+    }
+    const backup = rawBackup;
+    const isValidOldOrNew =
+      backup &&
+      (backup.format === 'azons-backup-v1' || (!backup.format && backup.user && (backup.quizzes || backup.dungeons))) &&
+      backup.user?.nickname &&
+      backup.user?.password_hash;
+
+    if (!isValidOldOrNew) {
       return res.status(400).json({ error: 'Invalid AZONS backup file.' });
     }
 

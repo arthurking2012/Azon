@@ -381,7 +381,29 @@ async function runTests() {
     const restoredQuizzes = await api('/api/quizzes', { token: impRes.data.token });
     assert.strictEqual(restoredQuizzes.status, 200);
     assert.strictEqual(restoredQuizzes.data.quizzes.length, clonedBackup.quizzes.length);
-    console.log('9. Backup export & restore OK');
+
+    // Verify mobile native HTTP attachment download endpoint (?download=1&token=...)
+    const dlRes = await fetch(`${BASE_URL}/api/backup/export?download=1&token=${encodeURIComponent(aliceToken)}`);
+    assert.strictEqual(dlRes.status, 200);
+    assert.ok((dlRes.headers.get('content-disposition') || '').includes('attachment;'));
+    const dlJson = await dlRes.json();
+    assert.strictEqual(dlJson.format, 'azons-backup-v1');
+
+    // Verify restoring an older save sent as JSON string
+    const legacyRes = await api('/api/backup/import', {
+      method: 'POST',
+      body: {
+        backup: JSON.stringify({
+          format: 'azons-backup-v1',
+          user: { ...expRes.data.user, id: 'old-id', nickname: 'AliceLegacy' },
+          quizzes: expRes.data.quizzes.map((q) => ({ ...q, id: `${q.id}-legacy` })),
+          dungeons: expRes.data.dungeons.map((d) => ({ ...d, id: `${d.id}-legacy` })),
+        }),
+      },
+    });
+    assert.strictEqual(legacyRes.status, 200);
+    assert.strictEqual(legacyRes.data.restoredQuizzes, expRes.data.quizzes.length);
+    console.log('9. Backup export, mobile download & old-save restore OK');
 
     aliceSock.disconnect();
     bobSock2.disconnect();

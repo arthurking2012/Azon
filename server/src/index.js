@@ -36,7 +36,7 @@ async function bootstrap() {
   };
 
   app.use(cors(corsOptions));
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '15mb' }));
   app.get('/uploads/:id', serveUploadedFile);
   app.use('/uploads', express.static(UPLOAD_DIR));
 

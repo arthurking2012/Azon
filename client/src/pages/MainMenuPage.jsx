@@ -3,17 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import { Award, Castle, Download, FolderKanban, Gamepad2, PlusSquare, ScrollText, Settings, Sparkles, Swords, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
-import { useToast } from '../context/ToastContext.jsx';
-import { downloadRealmBackup } from '../api/backup.js';
 import { apiRequest } from '../api/http.js';
 import { resolveAssetUrl } from '../config.js';
+import BackupModal from '../components/BackupModal.jsx';
 
 export default function MainMenuPage() {
-  const { user } = useAuth();
+  const { user, loginWithToken } = useAuth();
   const { t } = useLang();
-  const { notify } = useToast();
   const navigate = useNavigate();
   const [summary, setSummary] = useState(null);
+  const [showBackup, setShowBackup] = useState(false);
 
   useEffect(() => {
     apiRequest('/api/profile/summary').then((d) => setSummary(d.stats)).catch(() => {});
@@ -50,10 +49,7 @@ export default function MainMenuPage() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           <button className="btn btn-cyan btn-lg" onClick={() => navigate('/join')}><Gamepad2 size={18} /> {t('joinId')}</button>
           <button className="btn btn-primary btn-lg" onClick={() => navigate('/dungeons/new')}><Swords size={18} /> {t('createDungeon')}</button>
-          <button
-            className="btn btn-secondary btn-lg"
-            onClick={() => downloadRealmBackup(user.nickname).then(() => notify(t('backupSaved'), 'success')).catch((e) => notify(e.message, 'error'))}
-          >
+          <button className="btn btn-secondary btn-lg" onClick={() => setShowBackup(true)}>
             <Download size={18} /> {t('saveBackup')}
           </button>
         </div>
@@ -89,6 +85,19 @@ export default function MainMenuPage() {
           ))}
         </div>
       </div>
+
+      {showBackup && (
+        <BackupModal
+          initialTab="save"
+          canSave
+          nickname={user.nickname}
+          onRestored={(res) => {
+            loginWithToken(res.token, res.user);
+            apiRequest('/api/profile/summary').then((d) => setSummary(d.stats)).catch(() => {});
+          }}
+          onClose={() => setShowBackup(false)}
+        />
+      )}
     </div>
   );
 }

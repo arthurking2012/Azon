@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Gamepad2, Lock, Shield, Sparkles, Upload, UserCheck, UserPlus } from 'lucide-react';
-import { restoreRealmBackup } from '../api/backup.js';
+import BackupModal from '../components/BackupModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { LanguageSwitch, useLang } from '../context/LangContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -19,7 +19,7 @@ export default function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const { login, register, loginWithToken } = useAuth();
-  const backupRef = useRef(null);
+  const [showBackup, setShowBackup] = useState(false);
   const { t } = useLang();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -108,27 +108,7 @@ export default function AuthPage() {
           <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid rgba(148,163,184,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{t('havePin')}</span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input
-                ref={backupRef}
-                type="file"
-                accept="application/json,.json"
-                style={{ display: 'none' }}
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  try {
-                    const res = await restoreRealmBackup(f, password);
-                    loginWithToken(res.token, res.user);
-                    notify(t('backupLoaded'), 'success');
-                    navigate(redirectTo, { replace: true });
-                  } catch (err) {
-                    notify(err.message || 'Restore failed', 'error');
-                  } finally {
-                    e.target.value = '';
-                  }
-                }}
-              />
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => backupRef.current?.click()}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowBackup(true)}>
                 <Upload size={14} /> {t('loadBackup')}
               </button>
               <button type="button" className="btn btn-cyan btn-sm" onClick={() => navigate('/join')}>
@@ -138,6 +118,18 @@ export default function AuthPage() {
           </div>
         </div>
       </div>
+
+      {showBackup && (
+        <BackupModal
+          initialTab="restore"
+          canSave={false}
+          onRestored={(res) => {
+            loginWithToken(res.token, res.user);
+            navigate(redirectTo, { replace: true });
+          }}
+          onClose={() => setShowBackup(false)}
+        />
+      )}
     </div>
   );
 }
